@@ -6,47 +6,26 @@ Applicazione desktop per estrarre tabelle da file PDF selezionando visualmente l
 
 ## Installazione
 
-Non richiede installazione. Copia la cartella `PDFTableExtractor` dove preferisci ed esegui `PDFTableExtractor.exe`.
+Non richiede installazione. Copia la cartella `dist` dove preferisci ed esegui `PDFTableExtractor.exe`.
 
 ---
 
 ## Utilizzo
 
-### Modalità GUI (doppio clic)
-
 1. **Apri un PDF** — trascina un file PDF nella finestra oppure clicca **Apri PDF** nell'intestazione.
-2. **Sfoglia le pagine** — clicca su una pagina nella barra laterale sinistra per visualizzarla.
+2. **Sfoglia le pagine** — tutte le pagine del PDF sono visualizzate in colonna nella finestra principale; scorri con la rotella del mouse. La barra laterale sinistra evidenzia la pagina su cui si trova il cursore.
+   - Clicca su una pagina nella barra laterale per scorrere direttamente a quella pagina.
 3. **Seleziona l'area** — tieni premuto il mouse e trascina sul documento per disegnare un rettangolo di ritaglio attorno alla tabella da estrarre. Le coordinate vengono aggiornate in tempo reale nel pannello destro e puoi modificarle anche manualmente.
-4. **Esporta** — usa i pulsanti nel pannello destro:
-   - **Salva come Excel** — apre una finestra di salvataggio e produce un file `.xlsx` con una colonna per ogni colonna rilevata nella tabella.
+4. **Spunta le pagine** da includere nell'esportazione tramite le caselle nella barra laterale.
+5. **Esporta** — usa i pulsanti nel pannello destro:
+   - **Salva come Excel** — apre una finestra di salvataggio e produce un file `.xlsx` con una colonna per ogni colonna rilevata (larghezza colonne adattata automaticamente al contenuto).
    - **Salva come CSV** — come sopra ma in formato testo separato da virgole.
-5. **Cancella selezione** — rimuove il rettangolo di ritaglio corrente.
+   - **Copia negli appunti** — copia i dati in formato TSV (tabulazione come separatore) direttamente negli appunti, pronti per essere incollati in un foglio Excel esistente.
+     - Scorciatoia: **Ctrl+C** quando è attiva una selezione.
+     - Oppure: **tasto destro → Copia negli appunti (TSV)** nell'area del documento.
+6. **Cancella selezione** — rimuove il rettangolo di ritaglio corrente.
 
 > Passare a un'altra pagina azzera automaticamente la selezione corrente.
-
-### Modalità CLI (`--stdout`)
-
-Utile per integrare lo strumento in pipeline o script:
-
-```
-PDFTableExtractor.exe [percorso_file.pdf] --stdout
-```
-
-- Se viene fornito un percorso, il PDF viene aperto automaticamente all'avvio.
-- L'interfaccia grafica si apre normalmente: seleziona l'area e clicca **Conferma & Invia a stdout**.
-- Il CSV viene scritto su `stdout`; la finestra si chiude automaticamente.
-
-**Esempio di integrazione Python:**
-
-```python
-import subprocess, sys
-
-result = subprocess.run(
-    ["PDFTableExtractor.exe", "documento.pdf", "--stdout"],
-    capture_output=True, text=True
-)
-print(result.stdout)  # CSV grezzo
-```
 
 ---
 
@@ -78,10 +57,12 @@ Cliccando l'icona ingranaggio ⚙ in alto a destra si accede alle funzioni di di
 ## Struttura della cartella
 
 ```
-PDFTableExtractor/
+dist/
 ├── PDFTableExtractor.exe   ← eseguibile principale
 ├── LEGGIMI.md              ← questo file
-└── _internal/              ← librerie bundled (non modificare)
+└── backend/                ← backend Python bundled (non modificare)
+    ├── PDFTableExtractor.exe
+    └── _internal/
 ```
 
 ---
@@ -97,4 +78,4 @@ PDFTableExtractor/
 
 - Il PDF viene elaborato interamente in locale; nessun dato viene inviato in rete.
 - L'estrazione utilizza **PyMuPDF** per il rendering e la lettura dei caratteri, e un algoritmo proprietario di raggruppamento per righe e colonne.
-- In modalità CLI la console rimane visibile; in modalità GUI viene nascosta automaticamente.
+- L'interfaccia grafica è una finestra Tauri senza decorazioni di sistema; i pulsanti Riduci a icona, Ingrandisci/Finestra e Chiudi si trovano nell'angolo superiore destro dell'intestazione.
