@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Estrattore Tabelle PDF</title>
+<style>
+  @font-face {
+    font-family: 'Syne';
+    font-weight: 400 800;
+    src: local('Syne'), url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;800&display=swap');
+  }
+  @font-face {
+    font-family: 'DM Mono';
+    font-weight: 300 400;
+    src: local('DM Mono'), url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400&display=swap');
+  }
+
+  :root {
+    --bg: #0f0f11;
+    --surface: #17171c;
+    --border: #2a2a35;
+    --accent: #e8ff47;
+    --accent2: #47c8ff;
+    --text: #e8e8f0;
+    --muted: #6b6b80;
+    --danger: #ff5e5e;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Mono', 'Consolas', 'Courier New', monospace;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+
+  header span { color: var(--muted); font-size: 12px; }
+
+  .header-btn {
+    padding: 6px 14px;
+    width: auto;
+    font-size: 11px;
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 600;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .header-btn:hover { border-color: var(--muted); color: var(--text); }
+
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* SIDEBAR */
+  .sidebar {
+    width: 280px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sidebar-section {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-section label {
+    display: block;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .page-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+  }
+
+  .page-thumb {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s;
+    border: 1px solid transparent;
+    margin-bottom: 4px;
+  }
+
+  .page-thumb:hover { background: #22222c; }
+  .page-thumb.active { border-color: var(--accent); background: #1e1e10; }
+  .page-num {
+    font-size: 12px;
+    color: var(--muted);
+    flex-shrink: 0;
+    width: 30px;
+  }
+
+  .page-thumb.active .page-num { color: var(--accent); font-weight: 600; }
+
+  /* VIEWER */
+  .viewer {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .viewer-toolbar {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    background: var(--surface);
+    flex-wrap: wrap;
+  }
+
+  .viewer-toolbar span { color: var(--muted); font-size: 11px; }
+  .viewer-toolbar strong { color: var(--text); font-size: 11px; }
+
+  .coords-display {
+    font-size: 11px;
+    color: var(--accent2);
+    margin-left: auto;
+    font-family: 'DM Mono', 'Consolas', monospace;
+  }
+
+  .canvas-container {
+    flex: 1;
+    overflow: auto;
+    padding: 24px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    background: #090909;
+  }
+
+  #canvas-wrapper {
+    position: relative;
+    display: inline-block;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+  }
+
+  #pdf-canvas {
+    display: block;
+    image-rendering: crisp-edges;
+  }
+
+  #selection-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    cursor: crosshair;
+  }
+
+  /* DROP ZONE */
+  .drop-zone {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #090909;
+    gap: 20px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .drop-zone:hover { background: #111118; }
+  .drop-zone.drag-over { background: #151520; border: 2px dashed var(--accent); }
+
+  .drop-zone-icon {
+    font-size: 64px;
+    color: var(--border);
+    line-height: 1;
+  }
+  .drop-zone-text {
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 600;
+    font-size: 16px;
+    color: var(--muted);
+  }
+  .drop-zone-hint {
+    font-size: 12px;
+    color: var(--border);
+  }
+
+  /* CONTROLS PANEL */
+  .controls {
+    width: 240px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  .control-group label {
+    display: block;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .control-group input[type=number],
+  .control-group input[type=range] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 10px;
+    border-radius: 5px;
+    font-family: 'DM Mono', 'Consolas', monospace;
+    font-size: 12px;
+    outline: none;
+  }
+
+  .control-group input[type=number]:focus {
+    border-color: var(--accent);
+  }
+
+  .coord-inputs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .coord-inputs input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-family: 'DM Mono', 'Consolas', monospace;
+    font-size: 11px;
+    outline: none;
+    width: 100%;
+  }
+
+  .coord-inputs input:focus { border-color: var(--accent); }
+
+  .coord-inputs .coord-label {
+    font-size: 9px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 2px;
+  }
+
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    border: none;
+    border-radius: 6px;
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+    transition: all 0.15s;
+    text-align: center;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #0f0f11;
+  }
+  .btn-primary:hover { background: #d4eb30; transform: translateY(-1px); }
+
+  .btn-confirm {
+    background: #47c8ff;
+    color: #0f0f11;
+  }
+  .btn-confirm:hover { background: #30b0e8; transform: translateY(-1px); }
+
+  .btn-secondary {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .btn-secondary:hover { border-color: var(--muted); color: var(--text); }
+
+  .btn-danger {
+    background: transparent;
+    color: var(--danger);
+    border: 1px solid var(--danger);
+    font-size: 11px;
+    padding: 7px;
+  }
+  .btn-danger:hover { background: var(--danger); color: white; }
+
+  .info-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  .info-box strong { color: var(--text); }
+
+  .status {
+    font-size: 11px;
+    padding: 8px 10px;
+    border-radius: 5px;
+    display: none;
+  }
+  .status.success { background: #1a2e1a; color: #7dff7d; display: block; }
+  .status.error { background: #2e1a1a; color: var(--danger); display: block; }
+  .status.loading { background: #1a1a2e; color: var(--accent2); display: block; }
+
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+  }
+
+  .gear-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    width: 30px; height: 30px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+  .gear-btn:hover { border-color: var(--muted); color: var(--text); }
+  .gear-btn.active { border-color: var(--accent); color: var(--accent); }
+
+  .debug-section {
+    display: none;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  .debug-section.visible { display: block; }
+
+  .debug-section label.debug-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--danger);
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(9,9,9,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    color: var(--accent);
+    font-size: 14px;
+    letter-spacing: 2px;
+    display: none;
+  }
+
+  .spinner {
+    width: 20px; height: 20px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin-right: 10px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ESTRATTORE TABELLE PDF</h1>
+  <button class="header-btn" onclick="choosePdf()">Apri PDF</button>
+  <span id="pdf-info">{{ filename if filename else 'Nessun file caricato' }}</span>
+  <button class="gear-btn" id="gear-btn" title="Opzioni debug" onclick="toggleDebug()">&#x2699;</button>
+</header>
+
+<div class="main">
+
+  <!-- PAGE LIST -->
+  <div class="sidebar">
+    <div class="sidebar-section">
+      <label>Pagine</label>
+    </div>
+    <div class="page-list" id="page-list"></div>
+  </div>
+
+  <!-- VIEWER -->
+  <div class="viewer">
+    <div class="viewer-toolbar" id="viewer-toolbar" style="display:none">
+      <span>Pagina <strong id="current-page-label">&mdash;</strong></span>
+      <span style="color:var(--border)">|</span>
+      <span>Disegna un rettangolo per selezionare l'area</span>
+      <div class="coords-display" id="coords-display">passa il mouse per le coordinate</div>
+    </div>
+
+    <!-- Drop zone (shown when no PDF loaded) -->
+    <div class="drop-zone" id="drop-zone">
+      <div class="drop-zone-icon">&#x2B07;</div>
+      <div class="drop-zone-text">Trascina un PDF qui o clicca Apri PDF</div>
+      <div class="drop-zone-hint">oppure trascina un file in quest'area</div>
+    </div>
+
+    <!-- Canvas (shown when PDF loaded) -->
+    <div class="canvas-container" id="canvas-container" style="display:none">
+      <div id="canvas-wrapper">
+        <canvas id="pdf-canvas"></canvas>
+        <canvas id="selection-canvas"></canvas>
+        <div class="loading-overlay" id="loading-overlay">
+          <div class="spinner"></div> LOADING
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div class="controls">
+
+    <div class="control-group">
+      <label>Area di ritaglio (punti PDF)</label>
+      <div class="coord-inputs">
+        <div>
+          <input type="number" id="cx0" placeholder="x0" step="1">
+          <div class="coord-label">x0 (sin)</div>
+        </div>
+        <div>
+          <input type="number" id="cy0" placeholder="y0" step="1">
+          <div class="coord-label">y0 (alto)</div>
+        </div>
+        <div>
+          <input type="number" id="cx1" placeholder="x1" step="1">
+          <div class="coord-label">x1 (des)</div>
+        </div>
+        <div>
+          <input type="number" id="cy1" placeholder="y1" step="1">
+          <div class="coord-label">y1 (basso)</div>
+        </div>
+      </div>
+      <button class="btn btn-danger" style="margin-top:8px" onclick="clearCrop()">Cancella selezione</button>
+    </div>
+
+    <hr class="divider">
+
+    <div class="control-group">
+      <label>Tolleranza Y (raggruppamento righe)</label>
+      <input type="number" id="y-tol" value="3" min="1" max="20" step="0.5">
+    </div>
+
+    <div class="control-group">
+      <label>Tolleranza X (unione parole)</label>
+      <input type="number" id="x-tol" value="5" min="1" max="30" step="0.5">
+    </div>
+
+    <div class="control-group">
+      <label>Larghezza min. gap (pt)</label>
+      <input type="number" id="min-gap" value="6" min="1" max="50" step="1">
+    </div>
+
+    <div class="control-group">
+      <label>Copertura max (0-1)</label>
+      <input type="number" id="min-coverage" value="0.3" min="0" max="1" step="0.05">
+    </div>
+
+    <hr class="divider">
+
+    <div class="info-box" id="selection-summary">
+      <strong>Nessuna selezione</strong><br>
+      Disegna un'area di ritaglio su una pagina.
+    </div>
+
+    <!-- CLI mode: only Confirm button -->
+    <div id="cli-buttons" style="display:none">
+      <button class="btn btn-confirm" onclick="doConfirm()">Conferma &amp; Invia a stdout</button>
+    </div>
+
+    <!-- GUI mode: save buttons -->
+    <div id="gui-buttons">
+      <button class="btn btn-primary" onclick="doExtract()">Salva come Excel</button>
+      <button class="btn btn-secondary" onclick="doExtractCsv()" style="margin-top:6px">Salva come CSV</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <!-- Debug section (hidden until gear icon toggled) -->
+    <div class="debug-section" id="debug-section">
+      <label class="debug-label">Debug</label>
+      <button class="btn btn-secondary" onclick="doDebugExtract()" style="margin-bottom:6px">Esporta split parole</button>
+      <button class="btn btn-secondary" onclick="showSplits()" id="btn-splits">Mostra linee di split</button>
+      <button class="btn btn-danger" onclick="clearSplits()" style="margin-top:4px;display:none" id="btn-clear-splits">Nascondi linee di split</button>
+    </div>
+
+  </div>
+</div>
+
+<script>
+let PAGE_COUNT = {{ page_count }};
+let PAGES_INFO = {{ pages_info | safe }};
+const CLI_MODE = {{ 'true' if cli_mode else 'false' }};
+{% raw %}
+const ZOOM = 1.5;
+
+let currentPage = 0;
+let selectedPages = new Set();
+let crop = null;
+let pageImageCache = {};
+
+let isDrawing = false;
+let drawStart = null;
+let drawRect = null;
+
+const pdfCanvas = document.getElementById('pdf-canvas');
+const selCanvas = document.getElementById('selection-canvas');
+const pdfCtx = pdfCanvas.getContext('2d');
+const selCtx = selCanvas.getContext('2d');
+const loadingOverlay = document.getElementById('loading-overlay');
+const dropZone = document.getElementById('drop-zone');
+const canvasContainer = document.getElementById('canvas-container');
+const viewerToolbar = document.getElementById('viewer-toolbar');
+
+// Show the right set of buttons based on mode
+if (CLI_MODE) {
+  document.getElementById('cli-buttons').style.display = 'block';
+  document.getElementById('gui-buttons').style.display = 'none';
+} else {
+  document.getElementById('cli-buttons').style.display = 'none';
+  document.getElementById('gui-buttons').style.display = 'block';
+}
+
+// --- File open / drop ---
+function choosePdf() {
+  // Try native file dialog first (pywebview), fall back to file input
+  fetch('/choose-file', { method: 'POST' })
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) {
+        reloadApp(data);
+      } else {
+        // Fallback: use a hidden file input
+        openFileInput();
+      }
+    })
+    .catch(() => openFileInput());
+}
+
+function openFileInput() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.pdf';
+  input.onchange = () => {
+    if (input.files.length) uploadFile(input.files[0]);
+  };
+  input.click();
+}
+
+function uploadFile(file) {
+  const form = new FormData();
+  form.append('file', file);
+  showStatus('Caricamento PDF...', 'loading');
+  fetch('/upload', { method: 'POST', body: form })
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) {
+        reloadApp(data);
+        showStatus('', '');
+        document.getElementById('status').style.display = 'none';
+      } else {
+        showStatus(data.error || 'Caricamento fallito', 'error');
+      }
+    })
+    .catch(e => showStatus('Errore caricamento: ' + e.message, 'error'));
+}
+
+// Drag and drop on drop zone
+dropZone.addEventListener('click', () => choosePdf());
+
+dropZone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  dropZone.classList.add('drag-over');
+});
+dropZone.addEventListener('dragleave', () => {
+  dropZone.classList.remove('drag-over');
+});
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const files = e.dataTransfer.files;
+  if (files.length && files[0].name.toLowerCase().endsWith('.pdf')) {
+    uploadFile(files[0]);
+  }
+});
+
+function reloadApp(data) {
+  PAGE_COUNT = data.page_count;
+  PAGES_INFO = data.pages_info;
+  pageImageCache = {};
+  selectedPages = new Set();
+  crop = null;
+  drawRect = null;
+  splitLines = [];
+
+  document.getElementById('pdf-info').textContent = data.filename || `${PAGE_COUNT} pagine`;
+
+  // Switch from drop zone to canvas
+  dropZone.style.display = 'none';
+  canvasContainer.style.display = 'flex';
+  viewerToolbar.style.display = 'flex';
+
+  // Rebuild page list
+  buildPageList();
+  updateSummary();
+
+  if (PAGE_COUNT > 0) loadPage(0);
+}
+
+// --- Build page list ---
+function buildPageList() {
+  const pageList = document.getElementById('page-list');
+  pageList.innerHTML = '';
+
+  for (let i = 0; i < PAGE_COUNT; i++) {
+    const div = document.createElement('div');
+    div.className = 'page-thumb';
+    div.dataset.page = i;
+    div.innerHTML = `
+      <span class="page-num">P${i+1}</span>
+      <span style="font-size:11px;color:var(--muted)">${Math.round(PAGES_INFO[i].width)}x${Math.round(PAGES_INFO[i].height)}pt</span>
+    `;
+    div.addEventListener('click', () => loadPage(i));
+    pageList.appendChild(div);
+  }
+}
+
+function updateSummary() {
+  const hasCrop = crop !== null;
+  const box = document.getElementById('selection-summary');
+  if (!hasCrop) {
+    box.innerHTML = '<strong>Nessuna selezione</strong><br>Disegna un\'area di ritaglio su una pagina.';
+  } else {
+    box.innerHTML = `<strong>Pagina ${currentPage + 1}</strong><br>` +
+      `Crop: (${Math.round(crop.x0)}, ${Math.round(crop.y0)}) &rarr; (${Math.round(crop.x1)}, ${Math.round(crop.y1)})`;
+  }
+}
+
+// --- Load page ---
+async function loadPage(idx) {
+  splitLines = [];
+  const btnCS = document.getElementById('btn-clear-splits');
+  if (btnCS) btnCS.style.display = 'none';
+
+  // Reset crop when switching to a different page
+  if (idx !== currentPage) {
+    crop = null;
+    drawRect = null;
+    ['cx0','cy0','cx1','cy1'].forEach(id => document.getElementById(id).value = '');
+    selectedPages = new Set();
+  }
+
+  document.querySelectorAll('.page-thumb').forEach(el => el.classList.remove('active'));
+  const thumb = document.querySelector(`.page-thumb[data-page="${idx}"]`);
+  if (thumb) thumb.classList.add('active');
+  document.getElementById('current-page-label').textContent = idx + 1;
+  currentPage = idx;
+  updateSummary();
+
+  loadingOverlay.style.display = 'flex';
+
+  if (!pageImageCache[idx]) {
+    const res = await fetch(`/page/${idx}`);
+    pageImageCache[idx] = await res.json();
+  }
+
+  const data = pageImageCache[idx];
+  pdfCanvas.width = data.width;
+  pdfCanvas.height = data.height;
+  selCanvas.width = data.width;
+  selCanvas.height = data.height;
+
+  const img = new Image();
+  img.onload = () => {
+    pdfCtx.drawImage(img, 0, 0);
+    loadingOverlay.style.display = 'none';
+    redrawSelection();
+  };
+  img.src = 'data:image/png;base64,' + data.image;
+}
+
+// --- Selection drawing ---
+selCanvas.addEventListener('mousedown', (e) => {
+  isDrawing = true;
+  drawStart = getCanvasPos(e);
+  drawRect = null;
+});
+
+selCanvas.addEventListener('mousemove', (e) => {
+  const pos = getCanvasPos(e);
+  const pdfPos = canvasToPdf(pos);
+  document.getElementById('coords-display').textContent =
+    `x: ${Math.round(pdfPos.x)}  y: ${Math.round(pdfPos.y)}`;
+
+  if (isDrawing && drawStart) {
+    drawRect = {
+      x: Math.min(drawStart.x, pos.x),
+      y: Math.min(drawStart.y, pos.y),
+      w: Math.abs(pos.x - drawStart.x),
+      h: Math.abs(pos.y - drawStart.y)
+    };
+    redrawSelection();
+  }
+});
+
+selCanvas.addEventListener('mouseup', (e) => {
+  isDrawing = false;
+  if (drawRect && drawRect.w > 5 && drawRect.h > 5) {
+    const tl = canvasToPdf({x: drawRect.x, y: drawRect.y});
+    const br = canvasToPdf({x: drawRect.x + drawRect.w, y: drawRect.y + drawRect.h});
+    crop = {x0: tl.x, y0: tl.y, x1: br.x, y1: br.y};
+
+    document.getElementById('cx0').value = Math.round(crop.x0);
+    document.getElementById('cy0').value = Math.round(crop.y0);
+    document.getElementById('cx1').value = Math.round(crop.x1);
+    document.getElementById('cy1').value = Math.round(crop.y1);
+
+    // Single-page mode: always select only the current page
+    selectedPages = new Set([currentPage]);
+    updateSummary();
+  }
+});
+
+selCanvas.addEventListener('mouseleave', () => {
+  document.getElementById('coords-display').textContent = 'passa il mouse per le coordinate';
+});
+
+['cx0','cy0','cx1','cy1'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    const x0 = parseFloat(document.getElementById('cx0').value);
+    const y0 = parseFloat(document.getElementById('cy0').value);
+    const x1 = parseFloat(document.getElementById('cx1').value);
+    const y1 = parseFloat(document.getElementById('cy1').value);
+    if (!isNaN(x0) && !isNaN(y0) && !isNaN(x1) && !isNaN(y1)) {
+      crop = {x0, y0, x1, y1};
+      drawRect = {
+        x: x0 * ZOOM, y: y0 * ZOOM,
+        w: (x1 - x0) * ZOOM, h: (y1 - y0) * ZOOM
+      };
+      redrawSelection();
+      updateSummary();
+    }
+  });
+});
+
+function clearCrop() {
+  crop = null;
+  drawRect = null;
+  selectedPages = new Set();
+  ['cx0','cy0','cx1','cy1'].forEach(id => document.getElementById(id).value = '');
+  redrawSelection();
+  updateSummary();
+}
+
+function getCanvasPos(e) {
+  const rect = selCanvas.getBoundingClientRect();
+  const scaleX = selCanvas.width / rect.width;
+  const scaleY = selCanvas.height / rect.height;
+  return {
+    x: (e.clientX - rect.left) * scaleX,
+    y: (e.clientY - rect.top) * scaleY
+  };
+}
+
+function canvasToPdf(pos) {
+  return { x: pos.x / ZOOM, y: pos.y / ZOOM };
+}
+
+function redrawSelection() {
+  selCtx.clearRect(0, 0, selCanvas.width, selCanvas.height);
+  if (splitLines.length) drawSplitLines();
+  if (!drawRect) return;
+
+  selCtx.fillStyle = 'rgba(0,0,0,0.35)';
+  selCtx.fillRect(0, 0, selCanvas.width, selCanvas.height);
+
+  selCtx.clearRect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
+
+  selCtx.strokeStyle = '#e8ff47';
+  selCtx.lineWidth = 2;
+  selCtx.strokeRect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
+
+  const hs = 6;
+  selCtx.fillStyle = '#e8ff47';
+  [[drawRect.x, drawRect.y], [drawRect.x+drawRect.w, drawRect.y],
+   [drawRect.x, drawRect.y+drawRect.h], [drawRect.x+drawRect.w, drawRect.y+drawRect.h]]
+  .forEach(([cx, cy]) => selCtx.fillRect(cx-hs/2, cy-hs/2, hs, hs));
+}
+
+// --- Build extraction payload ---
+function buildPayload() {
+  return {
+    pages: crop ? [currentPage] : [],
+    crop: crop,
+    y_tolerance: document.getElementById('y-tol').value,
+    x_tolerance: document.getElementById('x-tol').value,
+    min_gap: document.getElementById('min-gap').value,
+    min_coverage: document.getElementById('min-coverage').value
+  };
+}
+
+// --- Save via Tauri native dialog ---
+async function saveViaEndpoint(endpoint, statusMsg) {
+  if (!crop) {
+    showStatus('Disegna prima un\'area di ritaglio.', 'error');
+    return;
+  }
+
+  showStatus(statusMsg, 'loading');
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(buildPayload())
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showStatus(data.error || 'Estrazione fallita', 'error');
+      return;
+    }
+
+    // Ask Tauri to show a native Save dialog and copy the temp file
+    const { invoke } = window.__TAURI__.core;
+    const dest = await invoke('save_file', { src: data.tmp, defaultName: data.filename });
+    showStatus('Salvato in ' + dest, 'success');
+  } catch(e) {
+    if (e === 'cancelled' || (typeof e === 'string' && e.includes('cancelled'))) {
+      showStatus('Salvataggio annullato', 'error');
+    } else {
+      showStatus('Errore: ' + e, 'error');
+    }
+  }
+}
+
+// --- Save as Excel ---
+function doExtract() {
+  saveViaEndpoint('/extract', 'Estrazione in corso...');
+}
+
+// --- Save as CSV ---
+function doExtractCsv() {
+  saveViaEndpoint('/extract-csv', 'Estrazione CSV...');
+}
+
+// --- Debug extract ---
+function doDebugExtract() {
+  saveViaEndpoint('/debug-extract', 'Estrazione debug...');
+}
+
+// --- Confirm (CLI mode: send CSV to stdout and close) ---
+async function doConfirm() {
+  if (!crop) {
+    showStatus('Disegna prima un\'area di ritaglio.', 'error');
+    return;
+  }
+
+  showStatus('Invio a stdout...', 'loading');
+
+  try {
+    const res = await fetch('/confirm', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(buildPayload())
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      showStatus(err.error || 'Estrazione fallita', 'error');
+      return;
+    }
+
+    showStatus('CSV inviato a stdout. Chiusura...', 'success');
+  } catch(e) {
+    showStatus('Errore: ' + e.message, 'error');
+  }
+}
+
+function showStatus(msg, type) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status ' + type;
+}
+
+// --- Split lines ---
+let splitLines = [];
+
+async function showSplits() {
+  const payload = {
+    page: currentPage,
+    crop: crop,
+    y_tolerance: document.getElementById('y-tol').value,
+    min_gap: document.getElementById('min-gap').value,
+    min_coverage: document.getElementById('min-coverage').value,
+  };
+
+  showStatus('Calcolo split...', 'loading');
+  try {
+    const res = await fetch('/splits', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data.error) { showStatus(data.error, 'error'); return; }
+
+    splitLines = data.splits;
+    drawSplitLines();
+    document.getElementById('btn-clear-splits').style.display = 'block';
+    showStatus(`${splitLines.length} linea/e di split disegnate`, 'success');
+  } catch(e) {
+    showStatus('Errore: ' + e.message, 'error');
+  }
+}
+
+function clearSplits() {
+  splitLines = [];
+  redrawSelection();
+  document.getElementById('btn-clear-splits').style.display = 'none';
+  showStatus('', '');
+  document.getElementById('status').style.display = 'none';
+}
+
+function drawSplitLines() {
+  if (!splitLines.length) return;
+
+  const canvasH = selCanvas.height;
+
+  splitLines.forEach((pdfX, i) => {
+    const canvasX = pdfX * ZOOM;
+
+    selCtx.save();
+    selCtx.strokeStyle = '#47c8ff';
+    selCtx.lineWidth = 1.5;
+    selCtx.setLineDash([6, 3]);
+    selCtx.beginPath();
+    selCtx.moveTo(canvasX, 0);
+    selCtx.lineTo(canvasX, canvasH);
+    selCtx.stroke();
+
+    selCtx.setLineDash([]);
+    selCtx.fillStyle = '#47c8ff';
+    selCtx.font = 'bold 11px monospace';
+    selCtx.fillText(`S${i+1}`, canvasX + 3, 14);
+    selCtx.restore();
+  });
+}
+
+// --- Debug toggle ---
+function toggleDebug() {
+  const section = document.getElementById('debug-section');
+  const btn = document.getElementById('gear-btn');
+  const visible = section.classList.toggle('visible');
+  btn.classList.toggle('active', visible);
+}
+
+// --- Init ---
+// If a PDF is already loaded (passed via CLI), build the page list and show it
+if (PAGE_COUNT > 0) {
+  dropZone.style.display = 'none';
+  canvasContainer.style.display = 'flex';
+  viewerToolbar.style.display = 'flex';
+  buildPageList();
+  loadPage(0);
+} else {
+  buildPageList();
+}
+
+document.getElementById('pdf-info').textContent =
+  PAGE_COUNT > 0 ? ('{{ filename }}' || PAGE_COUNT + ' pagine') : 'Nessun file caricato';
+{% endraw %}
+</script>
+</body>
+</html>

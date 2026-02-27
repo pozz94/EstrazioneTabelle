@@ -1,0 +1,19 @@
+.*/
+
+# PyInstaller
+build/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Tauri / Rust
+src/shell/src-tauri/target/
+src/shell/node_modules/
+_backend_tmp/
+
+# Temp / OS
+*.tmp
+Thumbs.db

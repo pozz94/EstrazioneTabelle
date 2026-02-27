@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Estrattore Tabelle PDF</title>
+<style>
+  :root {
+    --bg: #0f0f11;
+    --surface: #17171c;
+    --border: #2a2a35;
+    --accent: #e8ff47;
+    --accent2: #47c8ff;
+    --text: #e8e8f0;
+    --muted: #6b6b80;
+    --danger: #ff5e5e;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Mono', 'Consolas', 'Courier New', monospace;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    padding: 0 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: var(--surface);
+    flex-shrink: 0;
+    height: 48px;
+    -webkit-app-region: drag;
+    user-select: none;
+  }
+
+  header h1 {
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+
+  header span { color: var(--muted); font-size: 12px; }
+
+  /* Anything interactive inside the header must opt-out of dragging */
+  header button, header input { -webkit-app-region: no-drag; }
+
+  .header-btn {
+    padding: 6px 14px;
+    font-size: 11px;
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 600;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .header-btn:hover { border-color: var(--muted); color: var(--text); }
+
+  .win-btn {
+    width: 32px; height: 32px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 14px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, color 0.15s;
+    flex-shrink: 0;
+    -webkit-app-region: no-drag;
+  }
+  .win-btn:hover { background: #2a2a35; color: var(--text); }
+  .win-btn.close:hover { background: #c0392b; color: white; }
+
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  .sidebar {
+    width: 280px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sidebar-section {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-section label {
+    display: block;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .page-list { flex: 1; overflow-y: auto; padding: 8px; }
+
+  .page-thumb {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s;
+    border: 1px solid transparent;
+    margin-bottom: 4px;
+  }
+  .page-thumb:hover { background: #22222c; }
+  .page-thumb.active { border-color: var(--accent); background: #1e1e10; }
+  .page-num { font-size: 12px; color: var(--muted); flex-shrink: 0; width: 30px; }
+  .page-thumb.active .page-num { color: var(--accent); font-weight: 600; }
+
+  .viewer {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .viewer-toolbar {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    background: var(--surface);
+    flex-wrap: wrap;
+  }
+  .viewer-toolbar span { color: var(--muted); font-size: 11px; }
+  .viewer-toolbar strong { color: var(--text); font-size: 11px; }
+
+  .coords-display {
+    font-size: 11px;
+    color: var(--accent2);
+    margin-left: auto;
+    font-family: 'DM Mono', 'Consolas', monospace;
+  }
+
+  .canvas-container {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: auto;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    background: #090909;
+  }
+
+  .page-block {
+    position: relative;
+    display: inline-block;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+    flex-shrink: 0;
+  }
+
+  .page-block canvas { display: block; image-rendering: crisp-edges; }
+  .page-block .sel-canvas { position: absolute; top: 0; left: 0; cursor: crosshair; }
+
+  .drop-zone {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #090909;
+    gap: 20px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .drop-zone:hover { background: #111118; }
+  .drop-zone.drag-over { background: #151520; border: 2px dashed var(--accent); }
+  .drop-zone-icon { font-size: 64px; color: var(--border); line-height: 1; }
+  .drop-zone-text {
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 600;
+    font-size: 16px;
+    color: var(--muted);
+  }
+  .drop-zone-hint { font-size: 12px; color: var(--border); }
+
+  .controls {
+    width: 240px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  .control-group label {
+    display: block;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .control-group input[type=number] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 10px;
+    border-radius: 5px;
+    font-family: 'DM Mono', 'Consolas', monospace;
+    font-size: 12px;
+    outline: none;
+  }
+  .control-group input[type=number]:focus { border-color: var(--accent); }
+
+  .coord-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .coord-inputs input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-family: 'DM Mono', 'Consolas', monospace;
+    font-size: 11px;
+    outline: none;
+    width: 100%;
+  }
+  .coord-inputs input:focus { border-color: var(--accent); }
+  .coord-inputs .coord-label { font-size: 9px; color: var(--muted); text-align: center; margin-top: 2px; }
+
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    border: none;
+    border-radius: 6px;
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+    transition: all 0.15s;
+    text-align: center;
+  }
+  .btn-primary { background: var(--accent); color: #0f0f11; }
+  .btn-primary:hover { background: #d4eb30; transform: translateY(-1px); }
+  .btn-confirm { background: #47c8ff; color: #0f0f11; }
+  .btn-confirm:hover { background: #30b0e8; transform: translateY(-1px); }
+  .btn-secondary { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+  .btn-secondary:hover { border-color: var(--muted); color: var(--text); }
+  .btn-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); font-size: 11px; padding: 7px; }
+  .btn-danger:hover { background: var(--danger); color: white; }
+
+  .info-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+  .info-box strong { color: var(--text); }
+
+  .status { font-size: 11px; padding: 8px 10px; border-radius: 5px; display: none; }
+  .status.success { background: #1a2e1a; color: #7dff7d; display: block; }
+  .status.error   { background: #2e1a1a; color: var(--danger); display: block; }
+  .status.loading { background: #1a1a2e; color: var(--accent2); display: block; }
+
+  .divider { border: none; border-top: 1px solid var(--border); }
+
+  .gear-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    width: 30px; height: 30px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+  .gear-btn:hover { border-color: var(--muted); color: var(--text); }
+  .gear-btn.active { border-color: var(--accent); color: var(--accent); }
+
+  .debug-section { display: none; border-top: 1px solid var(--border); padding-top: 12px; }
+  .debug-section.visible { display: block; }
+  .debug-section label.debug-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--danger);
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(9,9,9,0.7);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Syne', 'Segoe UI', sans-serif;
+    color: var(--accent);
+    font-size: 14px;
+    letter-spacing: 2px;
+  }
+  .spinner {
+    width: 20px; height: 20px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin-right: 10px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #ctx-menu {
+    position: fixed;
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 0;
+    z-index: 1000;
+    min-width: 180px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+  #ctx-menu button {
+    display: block;
+    width: 100%;
+    padding: 8px 16px;
+    background: none;
+    border: none;
+    color: var(--text);
+    font-family: 'DM Mono', 'Consolas', monospace;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  #ctx-menu button:hover { background: #22222c; }
+  #ctx-menu button:disabled { color: var(--muted); cursor: default; }
+  #ctx-menu button:disabled:hover { background: none; }
+</style>
+</head>
+<body>
+<div id="ctx-menu">
+  <button id="ctx-copy" onclick="ctxCopy()">Copia negli appunti (TSV)</button>
+</div>
+
+<header>
+  <h1>ESTRATTORE TABELLE PDF</h1>
+  <button class="header-btn" onclick="choosePdf()">Apri PDF</button>
+  <span id="pdf-info">Nessun file caricato</span>
+  <button class="gear-btn" id="gear-btn" title="Opzioni debug" onclick="toggleDebug()">&#x2699;</button>
+  <button class="win-btn" title="Riduci a icona" onclick="winMinimize()">&#x2013;</button>
+  <button class="win-btn" id="win-max-btn" title="Ingrandisci" onclick="winToggleMax()">&#x2610;</button>
+  <button class="win-btn close" title="Chiudi" onclick="winClose()">&#x2715;</button>
+</header>
+
+<div class="main">
+  <div class="sidebar">
+    <div class="sidebar-section"><label>Pagine</label></div>
+    <div class="page-list" id="page-list"></div>
+  </div>
+
+  <div class="viewer">
+    <div class="viewer-toolbar" id="viewer-toolbar" style="display:none">
+      <span>Pagina <strong id="current-page-label">&mdash;</strong></span>
+      <span style="color:var(--border)">|</span>
+      <span>Disegna un rettangolo per selezionare l'area</span>
+      <div class="coords-display" id="coords-display">passa il mouse per le coordinate</div>
+    </div>
+
+    <div class="drop-zone" id="drop-zone">
+      <div class="drop-zone-icon">&#x2B07;</div>
+      <div class="drop-zone-text">Trascina un PDF qui o clicca Apri PDF</div>
+      <div class="drop-zone-hint">oppure trascina un file in quest'area</div>
+    </div>
+
+    <div class="canvas-container" id="canvas-container" style="display:none">
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="control-group">
+      <label>Area di ritaglio (punti PDF)</label>
+      <div class="coord-inputs">
+        <div><input type="number" id="cx0" placeholder="x0" step="1"><div class="coord-label">x0 (sin)</div></div>
+        <div><input type="number" id="cy0" placeholder="y0" step="1"><div class="coord-label">y0 (alto)</div></div>
+        <div><input type="number" id="cx1" placeholder="x1" step="1"><div class="coord-label">x1 (des)</div></div>
+        <div><input type="number" id="cy1" placeholder="y1" step="1"><div class="coord-label">y1 (basso)</div></div>
+      </div>
+      <button class="btn btn-danger" style="margin-top:8px" onclick="clearCrop()">Cancella selezione</button>
+    </div>
+
+    <hr class="divider">
+
+    <div class="control-group">
+      <label>Tolleranza Y (raggruppamento righe)</label>
+      <input type="number" id="y-tol" value="3" min="1" max="20" step="0.5">
+    </div>
+    <div class="control-group">
+      <label>Tolleranza X (unione parole)</label>
+      <input type="number" id="x-tol" value="5" min="1" max="30" step="0.5">
+    </div>
+    <div class="control-group">
+      <label>Larghezza min. gap (pt)</label>
+      <input type="number" id="min-gap" value="6" min="1" max="50" step="1">
+    </div>
+    <div class="control-group">
+      <label>Copertura max (0-1)</label>
+      <input type="number" id="min-coverage" value="0.3" min="0" max="1" step="0.05">
+    </div>
+
+    <hr class="divider">
+
+    <div class="info-box" id="selection-summary">
+      <strong>Nessuna selezione</strong><br>
+      Disegna un'area di ritaglio su una pagina.
+    </div>
+
+    <div id="cli-buttons" style="display:none">
+      <button class="btn btn-confirm" onclick="doConfirm()">Conferma &amp; Invia a stdout</button>
+    </div>
+    <div id="gui-buttons" style="display:none">
+      <button class="btn btn-primary" onclick="doExtract()">Salva come Excel</button>
+      <button class="btn btn-secondary" onclick="doExtractCsv()" style="margin-top:6px">Salva come CSV</button>
+      <button class="btn btn-secondary" onclick="doCopyClipboard()" style="margin-top:6px">Copia negli appunti</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <div class="debug-section" id="debug-section">
+      <label class="debug-label">Debug</label>
+      <button class="btn btn-secondary" onclick="doDebugExtract()" style="margin-bottom:6px">Esporta split parole</button>
+      <button class="btn btn-secondary" onclick="showSplits()" id="btn-splits">Mostra linee di split</button>
+      <button class="btn btn-danger" onclick="clearSplits()" style="margin-top:4px;display:none" id="btn-clear-splits">Nascondi linee di split</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const ZOOM = 1.5;
+
+// FLASK_BASE: read port from ?port= query param (set by Tauri before navigating here)
+const _port = new URLSearchParams(window.location.search).get('port');
+const FLASK_BASE = _port ? `http://127.0.0.1:${_port}` : '';
+
+let PAGE_COUNT = 0;
+let PAGES_INFO = [];
+let CLI_MODE   = false;
+
+let currentPage = 0;   // page currently highlighted in sidebar / used for crop
+let crop = null;
+let drawRect  = null;
+let splitLines = [];
+let isDrawing = false;
+let drawStart = null;
+
+// Per-page DOM refs built in buildPageBlocks()
+let pageBlocks = [];   // [{block, pdfCanvas, selCanvas, pdfCtx, selCtx, loaded}]
+
+const dropZone        = document.getElementById('drop-zone');
+const canvasContainer = document.getElementById('canvas-container');
+const viewerToolbar   = document.getElementById('viewer-toolbar');
+
+// --- Boot ---
+async function init() {
+  try {
+    const res = await fetch(FLASK_BASE + '/config');
+    if (!res.ok) { console.error('config fetch failed', res.status, await res.text()); return; }
+    const cfg = await res.json();
+    PAGE_COUNT = cfg.page_count;
+    PAGES_INFO = cfg.pages_info;
+    CLI_MODE   = cfg.cli_mode;
+
+    document.getElementById(CLI_MODE ? 'cli-buttons' : 'gui-buttons').style.display = 'block';
+
+    if (PAGE_COUNT > 0) {
+      document.getElementById('pdf-info').textContent = cfg.filename;
+      showCanvas();
+      buildPageList();
+      buildPageBlocks();
+      loadAllPages();
+    } else {
+      buildPageList();
+    }
+  } catch(e) {
+    console.error('init failed:', e);
+  }
+}
+
+// --- File open ---
+async function choosePdf() {
+  try {
+    const data = await window.__TAURI__.core.invoke('open_file');
+    if (data) reloadApp(data);
+  } catch(e) {
+    if (e === 'cancelled' || (typeof e === 'string' && e.includes('cancelled'))) return;
+    console.error('open_file error:', e);
+    openFileInput();
+  }
+}
+
+function openFileInput() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.pdf';
+  input.onchange = () => { if (input.files.length) uploadFile(input.files[0]); };
+  input.click();
+}
+
+function uploadFile(file) {
+  const form = new FormData();
+  form.append('file', file);
+  showStatus('Caricamento PDF...', 'loading');
+  fetch(FLASK_BASE + '/upload', { method: 'POST', body: form })
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) { reloadApp(data); document.getElementById('status').style.display = 'none'; }
+      else showStatus(data.error || 'Caricamento fallito', 'error');
+    })
+    .catch(e => showStatus('Errore caricamento: ' + e.message, 'error'));
+}
+
+dropZone.addEventListener('click', () => choosePdf());
+dropZone.addEventListener('dragover',  (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', ()  => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f && f.name.toLowerCase().endsWith('.pdf')) uploadFile(f);
+});
+
+function reloadApp(data) {
+  PAGE_COUNT = data.page_count;
+  PAGES_INFO = data.pages_info;
+  crop = null; drawRect = null; splitLines = [];
+  pageBlocks = [];
+  document.getElementById('pdf-info').textContent = data.filename;
+  canvasContainer.innerHTML = '';
+  showCanvas();
+  buildPageList();
+  buildPageBlocks();
+  updateSummary();
+  loadAllPages();
+}
+
+function showCanvas() {
+  dropZone.style.display = 'none';
+  canvasContainer.style.display = 'flex';
+  viewerToolbar.style.display = 'flex';
+}
+
+// --- Sidebar page list ---
+function buildPageList() {
+  const list = document.getElementById('page-list');
+  list.innerHTML = '';
+  for (let i = 0; i < PAGE_COUNT; i++) {
+    const div = document.createElement('div');
+    div.className = 'page-thumb';
+    div.dataset.page = i;
+    div.innerHTML = `<span class="page-num">P${i+1}</span>
+      <span style="font-size:11px;color:var(--muted)">${Math.round(PAGES_INFO[i].width)}x${Math.round(PAGES_INFO[i].height)}pt</span>`;
+    div.addEventListener('click', () => scrollToPage(i));
+    list.appendChild(div);
+  }
+  setActivePage(0);
+}
+
+function setActivePage(idx) {
+  currentPage = idx;
+  document.querySelectorAll('.page-thumb').forEach(el => el.classList.remove('active'));
+  const thumb = document.querySelector(`.page-thumb[data-page="${idx}"]`);
+  if (thumb) {
+    thumb.classList.add('active');
+    thumb.scrollIntoView({ block: 'nearest' });
+  }
+  document.getElementById('current-page-label').textContent = idx + 1;
+}
+
+function scrollToPage(idx) {
+  const block = pageBlocks[idx];
+  if (block) block.block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// --- Build one canvas block per page ---
+function buildPageBlocks() {
+  pageBlocks = [];
+  for (let i = 0; i < PAGE_COUNT; i++) {
+    const info = PAGES_INFO[i];
+    const w = Math.round(info.width  * 1.5);   // ZOOM pre-applied for placeholder size
+    const h = Math.round(info.height * 1.5);
+
+    const block = document.createElement('div');
+    block.className = 'page-block';
+    block.dataset.page = i;
+    block.style.width  = w + 'px';
+    block.style.height = h + 'px';
+
+    const pdfCv = document.createElement('canvas');
+    pdfCv.width = w; pdfCv.height = h;
+
+    const selCv = document.createElement('canvas');
+    selCv.className = 'sel-canvas';
+    selCv.width = w; selCv.height = h;
+
+    // Loading indicator
+    const loader = document.createElement('div');
+    loader.className = 'loading-overlay';
+    loader.style.display = 'flex';
+    loader.innerHTML = '<div class="spinner"></div>';
+
+    block.appendChild(pdfCv);
+    block.appendChild(selCv);
+    block.appendChild(loader);
+    canvasContainer.appendChild(block);
+
+    const pb = {
+      block, pdfCanvas: pdfCv, selCanvas: selCv,
+      pdfCtx: pdfCv.getContext('2d'), selCtx: selCv.getContext('2d'),
+      loader, loaded: false
+    };
+    pageBlocks.push(pb);
+    attachSelectionListeners(selCv, i);
+  }
+
+  // Track hovered page via mouse position — stable, no flicker (debounced)
+  let _hoverTimer = null;
+  canvasContainer.addEventListener('mousemove', (e) => {
+    if (_hoverTimer) return;
+    _hoverTimer = setTimeout(() => {
+      _hoverTimer = null;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const block = el?.closest('.page-block');
+      if (!block) return;
+      const idx = parseInt(block.dataset.page);
+      if (idx !== currentPage) {
+        crop = null; drawRect = null; splitLines = [];
+        ['cx0','cy0','cx1','cy1'].forEach(id => document.getElementById(id).value = '');
+        redrawSelectionOn(currentPage);
+        setActivePage(idx);
+        updateSummary();
+      }
+    }, 80);
+  });
+}
+
+// --- Load all page images (sequentially to avoid overwhelming the backend) ---
+async function loadAllPages() {
+  for (let i = 0; i < PAGE_COUNT; i++) {
+    await loadPageImage(i);
+  }
+}
+
+async function loadPageImage(idx) {
+  const pb = pageBlocks[idx];
+  if (!pb || pb.loaded) return;
+
+  try {
+    const res = await fetch(FLASK_BASE + `/page/${idx}`);
+    if (!res.ok) {
+      pb.loader.style.display = 'none';
+      showStatus(`Errore pagina ${idx+1}: ` + await res.text(), 'error');
+      return;
+    }
+    const data = await res.json();
+    pb.pdfCanvas.width  = pb.selCanvas.width  = data.width;
+    pb.pdfCanvas.height = pb.selCanvas.height = data.height;
+    pb.block.style.width  = data.width  + 'px';
+    pb.block.style.height = data.height + 'px';
+
+    const img = new Image();
+    img.onload = () => {
+      pb.pdfCtx.drawImage(img, 0, 0);
+      pb.loader.style.display = 'none';
+      pb.loaded = true;
+      if (idx === currentPage) redrawSelectionOn(idx);
+    };
+    img.onerror = () => { pb.loader.style.display = 'none'; };
+    img.src = 'data:image/png;base64,' + data.image;
+  } catch(e) {
+    pb.loader.style.display = 'none';
+    console.error('loadPageImage', idx, e);
+  }
+}
+
+// --- Selection drawing (per-page) ---
+function attachSelectionListeners(selCv, pageIdx) {
+  selCv.addEventListener('mousedown', (e) => {
+    isDrawing = true;
+    drawStart = canvasPosOn(e, selCv);
+    drawRect = null;
+  });
+
+  selCv.addEventListener('mousemove', (e) => {
+    const pos = canvasPosOn(e, selCv);
+    const pdf = toPdf(pos);
+    document.getElementById('coords-display').textContent = `x: ${Math.round(pdf.x)}  y: ${Math.round(pdf.y)}`;
+    if (isDrawing && drawStart && pageIdx === currentPage) {
+      drawRect = { x: Math.min(drawStart.x, pos.x), y: Math.min(drawStart.y, pos.y),
+                   w: Math.abs(pos.x - drawStart.x), h: Math.abs(pos.y - drawStart.y) };
+      redrawSelectionOn(pageIdx);
+    }
+  });
+
+  selCv.addEventListener('mouseup', () => {
+    isDrawing = false;
+    if (drawRect && drawRect.w > 5 && drawRect.h > 5 && pageIdx === currentPage) {
+      const tl = toPdf({x: drawRect.x, y: drawRect.y});
+      const br = toPdf({x: drawRect.x + drawRect.w, y: drawRect.y + drawRect.h});
+      crop = {x0: tl.x, y0: tl.y, x1: br.x, y1: br.y};
+      document.getElementById('cx0').value = Math.round(crop.x0);
+      document.getElementById('cy0').value = Math.round(crop.y0);
+      document.getElementById('cx1').value = Math.round(crop.x1);
+      document.getElementById('cy1').value = Math.round(crop.y1);
+      updateSummary();
+    }
+  });
+
+  selCv.addEventListener('mouseleave', () => {
+    document.getElementById('coords-display').textContent = 'passa il mouse per le coordinate';
+  });
+}
+
+['cx0','cy0','cx1','cy1'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    const x0 = +document.getElementById('cx0').value, y0 = +document.getElementById('cy0').value;
+    const x1 = +document.getElementById('cx1').value, y1 = +document.getElementById('cy1').value;
+    if ([x0,y0,x1,y1].every(v => !isNaN(v) && v !== '')) {
+      crop = {x0, y0, x1, y1};
+      drawRect = { x: x0*ZOOM, y: y0*ZOOM, w: (x1-x0)*ZOOM, h: (y1-y0)*ZOOM };
+      redrawSelectionOn(currentPage); updateSummary();
+    }
+  });
+});
+
+function clearCrop() {
+  crop = null; drawRect = null;
+  ['cx0','cy0','cx1','cy1'].forEach(id => document.getElementById(id).value = '');
+  redrawSelectionOn(currentPage); updateSummary();
+}
+
+function canvasPosOn(e, cv) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * (cv.width / r.width),
+           y: (e.clientY - r.top)  * (cv.height / r.height) };
+}
+
+function toPdf(pos) { return { x: pos.x / ZOOM, y: pos.y / ZOOM }; }
+
+function redrawSelectionOn(idx) {
+  const pb = pageBlocks[idx];
+  if (!pb) return;
+  const ctx = pb.selCtx;
+  const cv  = pb.selCanvas;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (idx === currentPage && splitLines.length) drawSplitLinesOn(pb);
+  if (idx !== currentPage || !drawRect) return;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.clearRect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
+  ctx.strokeStyle = '#e8ff47'; ctx.lineWidth = 2;
+  ctx.strokeRect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
+  const hs = 6;
+  ctx.fillStyle = '#e8ff47';
+  [[drawRect.x, drawRect.y],[drawRect.x+drawRect.w, drawRect.y],
+   [drawRect.x, drawRect.y+drawRect.h],[drawRect.x+drawRect.w, drawRect.y+drawRect.h]]
+  .forEach(([cx,cy]) => ctx.fillRect(cx-hs/2, cy-hs/2, hs, hs));
+}
+
+function updateSummary() {
+  const box = document.getElementById('selection-summary');
+  if (!crop) {
+    box.innerHTML = '<strong>Nessuna selezione</strong><br>Disegna un\'area di ritaglio su una pagina.';
+  } else {
+    box.innerHTML = `<strong>Pagina ${currentPage + 1}</strong><br>` +
+      `Crop: (${Math.round(crop.x0)}, ${Math.round(crop.y0)}) &rarr; (${Math.round(crop.x1)}, ${Math.round(crop.y1)})`;
+  }
+}
+
+// --- Extraction ---
+function buildPayload() {
+  return {
+    pages: crop ? [currentPage] : [],
+    crop,
+    y_tolerance:  document.getElementById('y-tol').value,
+    x_tolerance:  document.getElementById('x-tol').value,
+    min_gap:      document.getElementById('min-gap').value,
+    min_coverage: document.getElementById('min-coverage').value
+  };
+}
+
+async function saveViaEndpoint(endpoint, statusMsg) {
+  if (!crop) { showStatus('Disegna prima un\'area di ritaglio.', 'error'); return; }
+  showStatus(statusMsg, 'loading');
+  try {
+    const res  = await fetch(FLASK_BASE + endpoint, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(buildPayload()) });
+    const data = await res.json();
+    if (!res.ok) { showStatus(data.error || 'Estrazione fallita', 'error'); return; }
+    const dest = await window.__TAURI__.core.invoke('save_file', { src: data.tmp, defaultName: data.filename });
+    showStatus('Salvato in ' + dest, 'success');
+  } catch(e) {
+    if (typeof e === 'string' && e.includes('cancelled')) showStatus('Salvataggio annullato', 'error');
+    else showStatus('Errore: ' + e, 'error');
+  }
+}
+
+function doExtract()      { saveViaEndpoint('/extract',       'Estrazione in corso...'); }
+function doExtractCsv()   { saveViaEndpoint('/extract-csv',   'Estrazione CSV...'); }
+function doDebugExtract() { saveViaEndpoint('/debug-extract', 'Estrazione debug...'); }
+
+async function doCopyClipboard() {
+  if (!crop) { showStatus('Disegna prima un\'area di ritaglio.', 'error'); return; }
+  showStatus('Estrazione in corso...', 'loading');
+  try {
+    const res  = await fetch(FLASK_BASE + '/extract-tsv', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(buildPayload()) });
+    const data = await res.json();
+    if (!res.ok) { showStatus(data.error || 'Estrazione fallita', 'error'); return; }
+    await navigator.clipboard.writeText(data.tsv);
+    showStatus('Copiato negli appunti — incolla con Ctrl+V in Excel.', 'success');
+  } catch(e) {
+    showStatus('Errore: ' + e, 'error');
+  }
+}
+
+async function doConfirm() {
+  if (!crop) { showStatus('Disegna prima un\'area di ritaglio.', 'error'); return; }
+  showStatus('Invio a stdout...', 'loading');
+  try {
+    const res = await fetch(FLASK_BASE + '/confirm', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(buildPayload()) });
+    if (!res.ok) { const e = await res.json(); showStatus(e.error || 'Estrazione fallita', 'error'); return; }
+    showStatus('CSV inviato a stdout. Chiusura...', 'success');
+  } catch(e) { showStatus('Errore: ' + e.message, 'error'); }
+}
+
+function showStatus(msg, type) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status ' + type;
+}
+
+// --- Split lines ---
+async function showSplits() {
+  showStatus('Calcolo split...', 'loading');
+  try {
+    const res  = await fetch(FLASK_BASE + '/splits', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ page: currentPage, crop, y_tolerance: document.getElementById('y-tol').value,
+        min_gap: document.getElementById('min-gap').value, min_coverage: document.getElementById('min-coverage').value }) });
+    const data = await res.json();
+    if (data.error) { showStatus(data.error, 'error'); return; }
+    splitLines = data.splits;
+    redrawSelectionOn(currentPage);
+    document.getElementById('btn-clear-splits').style.display = 'block';
+    showStatus(`${splitLines.length} linea/e di split disegnate`, 'success');
+  } catch(e) { showStatus('Errore: ' + e.message, 'error'); }
+}
+
+function clearSplits() {
+  splitLines = [];
+  redrawSelectionOn(currentPage);
+  document.getElementById('btn-clear-splits').style.display = 'none';
+  document.getElementById('status').style.display = 'none';
+}
+
+function drawSplitLinesOn(pb) {
+  const ctx = pb.selCtx;
+  const h   = pb.selCanvas.height;
+  splitLines.forEach((pdfX, i) => {
+    const x = pdfX * ZOOM;
+    ctx.save();
+    ctx.strokeStyle = '#47c8ff'; ctx.lineWidth = 1.5; ctx.setLineDash([6,3]);
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = '#47c8ff'; ctx.font = 'bold 11px monospace';
+    ctx.fillText(`S${i+1}`, x+3, 14);
+    ctx.restore();
+  });
+}
+
+function toggleDebug() {
+  const s = document.getElementById('debug-section');
+  const b = document.getElementById('gear-btn');
+  b.classList.toggle('active', s.classList.toggle('visible'));
+}
+
+// --- Window controls ---
+const invoke = window.__TAURI__?.core?.invoke;
+const winMaxBtn = document.getElementById('win-max-btn');
+
+async function winMinimize()   { if (invoke) await invoke('minimize_window'); }
+async function winClose()      { if (invoke) await invoke('close_window'); }
+async function winToggleMax()  {
+  if (invoke) {
+    await invoke('toggle_maximize');
+    // Flip the icon: ❐ when windowed, ❑ when maximized
+    // We read the new state after a short tick
+    setTimeout(async () => {
+      // appWindow.isMaximized() is available via Tauri JS API
+      try {
+        const { getCurrentWindow } = window.__TAURI__.window;
+        const maximized = await getCurrentWindow().isMaximized();
+        winMaxBtn.innerHTML = maximized ? '&#x2750;' : '&#x2610;';
+        winMaxBtn.title = maximized ? 'Ripristina' : 'Ingrandisci';
+      } catch(_) {}
+    }, 50);
+  }
+}
+
+// --- Ctrl+C shortcut ---
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'c' && (e.ctrlKey || e.metaKey) && crop) {
+    e.preventDefault();
+    doCopyClipboard();
+  }
+});
+
+// --- Right-click context menu on canvas area ---
+const ctxMenu = document.getElementById('ctx-menu');
+const ctxCopyBtn = document.getElementById('ctx-copy');
+
+canvasContainer.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  ctxCopyBtn.disabled = !crop;
+  ctxMenu.style.display = 'block';
+  const x = Math.min(e.clientX, window.innerWidth  - ctxMenu.offsetWidth  - 4);
+  const y = Math.min(e.clientY, window.innerHeight - ctxMenu.offsetHeight - 4);
+  ctxMenu.style.left = x + 'px';
+  ctxMenu.style.top  = y + 'px';
+});
+
+document.addEventListener('click',     () => { ctxMenu.style.display = 'none'; });
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('#canvas-container')) ctxMenu.style.display = 'none';
+});
+
+function ctxCopy() {
+  ctxMenu.style.display = 'none';
+  doCopyClipboard();
+}
+
+init();
+</script>
+</body>
+</html>
